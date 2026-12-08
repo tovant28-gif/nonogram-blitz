@@ -79,13 +79,13 @@ def _solve_line(path, gaps, complete, accept, n, filled, empty):
     f = filled
     e = empty
     for p in range(n):
-        sh = (s << 1) & path
-        cc = (s & complete) << 1
         if f & 1:
-            s = sh & ~cc
+            s = ((s << 1) & path) & ~((s & complete) << 1)
         elif e & 1:
-            s = (s & gaps) | cc
+            s = (s & gaps) | ((s & complete) << 1)
         else:
+            sh = (s << 1) & path
+            cc = (s & complete) << 1
             s = (sh & ~cc) | ((s & gaps) | cc)
         fw[p + 1] = s
         f >>= 1
@@ -93,44 +93,37 @@ def _solve_line(path, gaps, complete, accept, n, filled, empty):
     if not (fw[n] & accept):
         return None  # no placement fits the known cells
 
-    # Backward pass: bw[p] = states from which cells [p, n) can complete.
-    bw = [0] * (n + 1)
+    # Backward pass: t holds bw[p + 1], the states from which cells
+    # [p + 1, n) can complete.  Each still-unknown cell is checked
+    # here, while fw[p] and bw[p + 1] are both in hand.
+    new_filled = 0
+    new_empty = 0
+    known = filled | empty
     t = accept
-    bw[n] = accept
     bit = 1 << (n - 1)
     for p in range(n - 1, -1, -1):
+        if not (known & bit):
+            fs = fw[p]
+            sh = (fs << 1) & path
+            cc = (fs & complete) << 1
+            if ((fs & gaps) | cc) & t:
+                # The cell can be empty; forced empty only if it
+                # cannot be filled in any consistent placement.
+                if ((sh & ~cc) & t) == 0:
+                    new_empty |= bit
+            else:
+                # The cell cannot be empty in any consistent
+                # placement, so it must be filled (a placement
+                # exists, so it can be).
+                new_filled |= bit
         if filled & bit:
             t = ((t >> 1) & path) & ~complete
         elif empty & bit:
             t = (t & gaps) | ((t >> 1) & complete)
         else:
-            t = (((t >> 1) & path) & ~complete) | (
-                (t & gaps) | ((t >> 1) & complete)
-            )
-        bw[p] = t
+            tr = t >> 1
+            t = ((tr & path) & ~complete) | ((t & gaps) | (tr & complete))
         bit >>= 1
-
-    new_filled = 0
-    new_empty = 0
-    unk = (~(filled | empty)) & ((1 << n) - 1)
-    while unk:
-        low = unk & -unk
-        p = low.bit_length() - 1
-        unk ^= low
-        fs = fw[p]
-        # '#' successors of fs, '.' successors of fs.
-        sh = (fs << 1) & path
-        cc = (fs & complete) << 1
-        nb = bw[p + 1]
-        if ((fs & gaps) | cc) & nb:
-            # The cell can be empty; forced empty only if it cannot
-            # be filled in any consistent placement.
-            if (sh & ~cc) & nb == 0:
-                new_empty |= low
-        else:
-            # The cell cannot be empty in any consistent placement,
-            # so it must be filled (a placement exists, so it can be).
-            new_filled |= low
     return new_filled, new_empty
 
 
